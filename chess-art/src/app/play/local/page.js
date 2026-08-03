@@ -1,16 +1,13 @@
 "use client";
 
-import { useState } from "react";
 import ChessBoard from "@/components/board/ChessBoard";
-import ThemeToggle from "@/components/ThemeToggle";
+import BackButton from "@/components/BackButton";
 
 export default function LocalPlayPage() {
-    const [themeId, setThemeId] = useState("classic");
-
     return (
-        <main className="min-h-dvh flex flex-col items-center justify-center px-4 py-6">
-            <ThemeToggle themeId={themeId} onChange={setThemeId} />
-            <ChessBoard themeId={themeId} mode="local" />
+        <main className="min-h-dvh flex items-center justify-center px-4 py-6">
+            <BackButton href="/" />
+            <ChessBoard mode="local" />
         </main>
     );
 }

@@ -81,6 +81,19 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  --charcoal: #15130F;
+  --panel: #1F1B16;
+  --panel-border: #33291D;
+  --brass: #B8935A;
+  --brass-dim: #8A6D42;
+  --ivory: #E8E1D3;
+  --ivory-dim: #A69C89;
+  --ember: #A6503F;
+  --moss: #6E8768;
+}
+
+* {
+  box-sizing: border-box;
 }
 
 .dark {
@@ -121,10 +134,30 @@
   * {
     @apply border-border outline-ring/50;
   }
+
   body {
     @apply bg-background text-foreground;
   }
+
   html {
     @apply font-sans;
+  }
+}
+
+html,
+body {
+  background: var(--charcoal);
+  color: var(--ivory);
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

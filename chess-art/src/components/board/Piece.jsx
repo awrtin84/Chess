@@ -17,15 +17,15 @@ export default function Piece({ type, color, pieceSet }) {
     const src = `/pieces/${pieceSet}/${colorPrefix}-${name}.svg`;
 
     return (
-        <div className="relative w-[80%] h-[80%] pointer-events-none">
-            <Image
-                src={src}
-                alt={`${colorPrefix} ${name}`}
-                fill
-                sizes="(max-width: 640px) 12vw, 80px"
-                draggable={false}
-                priority={false}
-            />
-        </div>
+        <Image
+            src={src}
+            alt={`${colorPrefix} ${name}`}
+            width={80}
+            height={80}
+            draggable={false}
+            priority={false}
+            className="pointer-events-none"
+            style={{ width: "80%", height: "80%", objectFit: "contain" }}
+        />
     );
 }

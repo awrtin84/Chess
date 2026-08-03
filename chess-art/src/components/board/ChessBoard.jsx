@@ -7,23 +7,29 @@ import {
     getLegalMovesFrom,
     tryMove,
     tryMoveUci,
+    undoMove,
     getGameStatus,
+    isGameOver,
     squareName,
     isPromotionMove,
+    getMovePairs,
 } from "@/lib/chess-utils";
 import { getTheme } from "@/lib/themes";
 import { useStockfish } from "@/hooks/useStockfish";
 import Square from "./Square";
 import PromotionModal from "./PromotionModal";
 import AnimatedPiece from "./AnimatedPiece";
+import MoveHistory from "./MoveHistory";
+import GameEndPanel from "./GameEndPanel";
+import GameControls from "./GameControls";
+import ThemeSelect from "@/components/ThemeSelect";
 
 export default function ChessBoard({
-    themeId = "classic",
     mode = "local",
     playerColor = "w",
     aiDepth = 12,
-    onStatusChange,
 }) {
+    const [themeId, setThemeId] = useState("classic");
     const [game, setGame] = useState(() => createGame());
     const [selected, setSelected] = useState(null);
     const [legalTargets, setLegalTargets] = useState([]);
@@ -31,27 +37,24 @@ export default function ChessBoard({
     const [pendingPromotion, setPendingPromotion] = useState(null);
     const [animatingMove, setAnimatingMove] = useState(null);
     const [isAiThinking, setIsAiThinking] = useState(false);
-    const [, forceRender] = useState(0);
+    const [version, setVersion] = useState(0);
 
     const theme = getTheme(themeId);
-    const board = useMemo(() => getBoardMatrix(game), [game, lastMove]);
-    const status = useMemo(() => getGameStatus(game), [game, lastMove]);
+    const board = useMemo(() => getBoardMatrix(game), [game, version]);
+    const status = useMemo(() => getGameStatus(game), [game, version]);
+    const movePairs = useMemo(() => getMovePairs(game), [game, version]);
     const { isReady: aiReady, requestMove } = useStockfish(10);
 
-    const applyAnimatedMove = useCallback(
-        (move, pieceColor) => {
-            setLastMove({ from: move.from, to: move.to });
-            setAnimatingMove({
-                from: move.from,
-                to: move.to,
-                type: move.promotion || move.piece,
-                color: pieceColor,
-            });
-            forceRender((n) => n + 1);
-            onStatusChange?.(getGameStatus(game));
-        },
-        [game, onStatusChange],
-    );
+    const applyAnimatedMove = useCallback((move, pieceColor) => {
+        setLastMove({ from: move.from, to: move.to });
+        setAnimatingMove({
+            from: move.from,
+            to: move.to,
+            type: move.promotion || move.piece,
+            color: pieceColor,
+        });
+        setVersion((v) => v + 1);
+    }, []);
 
     const commitMove = useCallback(
         (from, to, promotion) => {
@@ -68,12 +71,7 @@ export default function ChessBoard({
     useEffect(() => {
         if (mode !== "ai" || !aiReady) return;
         if (game.turn() === playerColor) return;
-        if (
-            status.type === "checkmate" ||
-            status.type === "stalemate" ||
-            status.type === "draw"
-        )
-            return;
+        if (isGameOver(status)) return;
         if (animatingMove || pendingPromotion) return;
 
         setIsAiThinking(true);
@@ -88,7 +86,7 @@ export default function ChessBoard({
         mode,
         aiReady,
         game,
-        status.type,
+        status,
         playerColor,
         aiDepth,
         animatingMove,
@@ -101,6 +99,7 @@ export default function ChessBoard({
         (square) => {
             if (pendingPromotion || animatingMove || isAiThinking) return;
             if (mode === "ai" && game.turn() !== playerColor) return;
+            if (isGameOver(status)) return;
 
             const piece = game.get(square);
 
@@ -150,85 +149,155 @@ export default function ChessBoard({
             isAiThinking,
             mode,
             playerColor,
+            status,
             commitMove,
         ],
     );
 
+    const handleUndo = useCallback(() => {
+        if (animatingMove || pendingPromotion || isAiThinking) return;
+        if (game.history().length === 0) return;
+        undoMove(game);
+        if (mode === "ai" && game.history().length > 0) undoMove(game);
+        setSelected(null);
+        setLegalTargets([]);
+        setLastMove(null);
+        setVersion((v) => v + 1);
+    }, [game, mode, animatingMove, pendingPromotion, isAiThinking]);
+
+    const handleRematch = useCallback(() => {
+        setGame(createGame());
+        setSelected(null);
+        setLegalTargets([]);
+        setLastMove(null);
+        setAnimatingMove(null);
+        setPendingPromotion(null);
+        setVersion((v) => v + 1);
+    }, []);
+
+    const undoDisabled =
+        game.history().length === 0 ||
+        !!animatingMove ||
+        !!pendingPromotion ||
+        isAiThinking;
+
     return (
         <div
-            className="w-full mx-auto touch-none select-none relative"
-            style={{ maxWidth: "min(92vw, 640px)" }}
+            className="w-full grid gap-8 items-start justify-center"
+            style={{
+                gridTemplateColumns:
+                    "minmax(0,1fr) minmax(0,640px) minmax(0,1fr)",
+            }}
         >
-            <div
-                className="grid grid-cols-8 grid-rows-8 w-full aspect-square rounded-lg overflow-hidden shadow-lg relative"
-                style={{ border: `3px solid ${theme.board.border}` }}
-            >
-                {board.map((row, rankIdx) =>
-                    row.map((piece, fileIdx) => {
-                        const sq = squareName(fileIdx, rankIdx);
-                        const isDark = (fileIdx + rankIdx) % 2 === 1;
-                        const isSelected = sq === selected;
-                        const isLegalTarget = legalTargets.includes(sq);
-                        const isLastMove =
-                            lastMove &&
-                            (sq === lastMove.from || sq === lastMove.to);
-                        const hidePiece =
-                            animatingMove && sq === animatingMove.to;
+            <div className="hidden md:block" />
 
-                        return (
-                            <Square
-                                key={sq}
-                                square={sq}
-                                piece={piece}
-                                isDark={isDark}
-                                isSelected={isSelected}
-                                isLegalTarget={isLegalTarget}
-                                isLastMove={isLastMove}
-                                hidePiece={hidePiece}
-                                theme={theme}
-                                onTap={handleSquareTap}
+            <div className="flex flex-col items-center gap-4 w-full">
+                <div className="w-full touch-none select-none relative">
+                    <div
+                        className="grid grid-cols-8 grid-rows-8 w-full aspect-square rounded-lg overflow-hidden shadow-lg relative"
+                        style={{ border: `3px solid ${theme.board.border}` }}
+                    >
+                        {board.map((row, rankIdx) =>
+                            row.map((piece, fileIdx) => {
+                                const sq = squareName(fileIdx, rankIdx);
+                                const isDark = (fileIdx + rankIdx) % 2 === 1;
+                                const isSelected = sq === selected;
+                                const isLegalTarget = legalTargets.includes(sq);
+                                const isLastMove =
+                                    lastMove &&
+                                    (sq === lastMove.from ||
+                                        sq === lastMove.to);
+                                const hidePiece =
+                                    animatingMove && sq === animatingMove.to;
+
+                                return (
+                                    <Square
+                                        key={sq}
+                                        square={sq}
+                                        piece={piece}
+                                        isDark={isDark}
+                                        isSelected={isSelected}
+                                        isLegalTarget={isLegalTarget}
+                                        isLastMove={isLastMove}
+                                        hidePiece={hidePiece}
+                                        theme={theme}
+                                        onTap={handleSquareTap}
+                                    />
+                                );
+                            }),
+                        )}
+
+                        {animatingMove && (
+                            <AnimatedPiece
+                                from={animatingMove.from}
+                                to={animatingMove.to}
+                                type={animatingMove.type}
+                                color={animatingMove.color}
+                                pieceSet={theme.pieceSet}
+                                onDone={() => setAnimatingMove(null)}
                             />
-                        );
-                    }),
-                )}
+                        )}
 
-                {animatingMove && (
-                    <AnimatedPiece
-                        from={animatingMove.from}
-                        to={animatingMove.to}
-                        type={animatingMove.type}
-                        color={animatingMove.color}
-                        pieceSet={theme.pieceSet}
-                        onDone={() => setAnimatingMove(null)}
-                    />
-                )}
+                        {pendingPromotion && (
+                            <PromotionModal
+                                color={pendingPromotion.color}
+                                pieceSet={theme.pieceSet}
+                                onSelect={(type) =>
+                                    commitMove(
+                                        pendingPromotion.from,
+                                        pendingPromotion.to,
+                                        type,
+                                    )
+                                }
+                            />
+                        )}
 
-                {pendingPromotion && (
-                    <PromotionModal
-                        color={pendingPromotion.color}
-                        pieceSet={theme.pieceSet}
-                        onSelect={(type) =>
-                            commitMove(
-                                pendingPromotion.from,
-                                pendingPromotion.to,
-                                type,
-                            )
-                        }
+                        {isGameOver(status) && (
+                            <GameEndPanel
+                                status={status}
+                                onRematch={handleRematch}
+                            />
+                        )}
+                    </div>
+                </div>
+
+                <div
+                    className="rounded-md px-4 py-2 text-sm font-medium flex items-center gap-2"
+                    style={{
+                        border: "1px solid var(--panel-border)",
+                        backgroundColor: "var(--panel)",
+                    }}
+                >
+                    <span
+                        className="inline-block w-2 h-2 rounded-full"
+                        style={{
+                            backgroundColor:
+                                game.turn() === "w"
+                                    ? "var(--ivory)"
+                                    : "var(--brass)",
+                        }}
                     />
-                )}
+                    {isAiThinking
+                        ? "AI is thinking..."
+                        : status.type === "check"
+                          ? "Check!"
+                          : `Turn: ${game.turn() === "w" ? "White" : "Black"}`}
+                </div>
+
+                <div className="flex items-center gap-2 w-full justify-center">
+                    <ThemeSelect themeId={themeId} onChange={setThemeId} />
+                    <GameControls
+                        onUndo={handleUndo}
+                        undoDisabled={undoDisabled}
+                    />
+                </div>
             </div>
 
-            <div className="mt-3 text-center text-sm opacity-80">
-                {isAiThinking && "AI is thinking..."}
-                {!isAiThinking &&
-                    status.type === "checkmate" &&
-                    `Checkmate — winner: ${status.winner === "w" ? "White" : "Black"}`}
-                {!isAiThinking && status.type === "check" && "Check!"}
-                {!isAiThinking && status.type === "stalemate" && "Stalemate"}
-                {!isAiThinking && status.type === "draw" && "Draw"}
-                {!isAiThinking &&
-                    status.type === "playing" &&
-                    `Turn: ${game.turn() === "w" ? "White" : "Black"}`}
+            <div
+                className="w-full flex justify-center md:justify-start"
+                style={{ maxWidth: "280px" }}
+            >
+                <MoveHistory movePairs={movePairs} />
             </div>
         </div>
     );

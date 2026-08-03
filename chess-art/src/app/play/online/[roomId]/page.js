@@ -2,28 +2,27 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useParams, useSearchParams } from "next/navigation";
-import { connectToRoom, sendMove } from "@/lib/online-client";
+import { createReconnectingConnection } from "@/lib/online-client";
 import {
     createGame,
     getBoardMatrix,
     getLegalMovesFrom,
-    tryMove,
-    getGameStatus,
-    squareName,
     isPromotionMove,
+    squareName,
 } from "@/lib/chess-utils";
 import { getTheme } from "@/lib/themes";
 import Square from "@/components/board/Square";
 import PromotionModal from "@/components/board/PromotionModal";
-import AnimatedPiece from "@/components/board/AnimatedPiece";
-import ThemeToggle from "@/components/ThemeToggle";
+import MoveHistory from "@/components/board/MoveHistory";
+import GameEndPanel from "@/components/board/GameEndPanel";
+import { Undo2 } from "lucide-react";
+import BackButton from "@/components/BackButton";
 
 export default function OnlineGamePage() {
     const { roomId } = useParams();
     const searchParams = useSearchParams();
     const role = searchParams.get("role") === "host" ? "host" : "guest";
 
-    const [themeId, setThemeId] = useState("classic");
     const [game, setGame] = useState(() => createGame());
     const [myColor, setMyColor] = useState(null);
     const [connectionState, setConnectionState] = useState("connecting");
@@ -32,88 +31,99 @@ export default function OnlineGamePage() {
     const [legalTargets, setLegalTargets] = useState([]);
     const [lastMove, setLastMove] = useState(null);
     const [pendingPromotion, setPendingPromotion] = useState(null);
-    const [animatingMove, setAnimatingMove] = useState(null);
-    const [, forceRender] = useState(0);
+    const [moveHistorySAN, setMoveHistorySAN] = useState([]);
+    const [undoRequestIncoming, setUndoRequestIncoming] = useState(false);
+    const [undoRequestSent, setUndoRequestSent] = useState(false);
+    const [rematchRequestIncoming, setRematchRequestIncoming] = useState(false);
+    const [rematchRequestSent, setRematchRequestSent] = useState(false);
+    const [version, setVersion] = useState(0);
 
-    const wsRef = useRef(null);
-    const theme = getTheme(themeId);
-    const board = useMemo(() => getBoardMatrix(game), [game, lastMove]);
-    const status = useMemo(() => getGameStatus(game), [game, lastMove]);
+    const connRef = useRef(null);
+    const theme = getTheme("classic");
+    const board = useMemo(() => getBoardMatrix(game), [game, version]);
+    const movePairs = useMemo(() => {
+        const pairs = [];
+        for (let i = 0; i < moveHistorySAN.length; i += 2) {
+            pairs.push({
+                number: i / 2 + 1,
+                white: moveHistorySAN[i],
+                black: moveHistorySAN[i + 1] || null,
+            });
+        }
+        return pairs;
+    }, [moveHistorySAN]);
+
+    const syncFromServer = useCallback(
+        (fen, history) => {
+            game.load(fen);
+            setMoveHistorySAN(history);
+            setLastMove(null);
+            setVersion((v) => v + 1);
+        },
+        [game],
+    );
 
     useEffect(() => {
-        const ws = connectToRoom(roomId, role, {
+        const conn = createReconnectingConnection(roomId, role, {
             onOpen: () => setConnectionState("connected"),
             onClose: () => setConnectionState("disconnected"),
+            onReconnecting: () => setConnectionState("reconnecting"),
             onError: () => setConnectionState("error"),
             onMessage: (data) => {
                 if (data.type === "init") {
                     setMyColor(data.color);
                     setBothConnected(data.bothConnected);
+                    syncFromServer(data.fen, data.moveHistory);
                 }
-                if (data.type === "presence") {
+                if (data.type === "presence")
                     setBothConnected(data.bothConnected);
-                }
                 if (data.type === "move") {
-                    const pieceColor = data.color;
-                    const move = tryMove(
-                        game,
-                        data.from,
-                        data.to,
-                        data.promotion || "q",
-                    );
-                    if (move) {
-                        setLastMove({ from: move.from, to: move.to });
-                        setAnimatingMove({
-                            from: move.from,
-                            to: move.to,
-                            type: move.promotion || move.piece,
-                            color: pieceColor,
-                        });
-                        forceRender((n) => n + 1);
-                    }
+                    setLastMove({ from: data.from, to: data.to });
+                    setMoveHistorySAN(data.moveHistory);
+                    game.load(data.fen);
+                    setVersion((v) => v + 1);
                 }
-                if (data.type === "error") {
-                    console.warn(data.message);
+                if (data.type === "undo_request") setUndoRequestIncoming(true);
+                if (data.type === "undo_result") {
+                    setUndoRequestIncoming(false);
+                    setUndoRequestSent(false);
+                    syncFromServer(data.fen, data.moveHistory);
+                }
+                if (data.type === "rematch_request")
+                    setRematchRequestIncoming(true);
+                if (data.type === "rematch_result") {
+                    setRematchRequestIncoming(false);
+                    setRematchRequestSent(false);
+                    syncFromServer(data.fen, data.moveHistory);
                 }
             },
         });
 
-        wsRef.current = ws;
-        return () => ws.close();
+        connRef.current = conn;
+        return () => conn.close();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [roomId, role]);
 
-    const commitLocalMove = useCallback(
-        (from, to, promotion) => {
-            const pieceBefore = game.get(from);
-            const move = tryMove(game, from, to, promotion);
-            if (move) {
-                setLastMove({ from: move.from, to: move.to });
-                setAnimatingMove({
-                    from: move.from,
-                    to: move.to,
-                    type: move.promotion || pieceBefore.type,
-                    color: pieceBefore.color,
-                });
-                forceRender((n) => n + 1);
-                sendMove(
-                    wsRef.current,
-                    move.from,
-                    move.to,
-                    move.promotion || null,
-                );
-            }
-            setSelected(null);
-            setLegalTargets([]);
-            setPendingPromotion(null);
-        },
-        [game],
-    );
+    const status = useMemo(() => {
+        if (game.isCheckmate())
+            return {
+                type: "checkmate",
+                winner: game.turn() === "w" ? "b" : "w",
+            };
+        if (game.isStalemate()) return { type: "stalemate" };
+        if (game.isDraw()) return { type: "draw" };
+        if (game.isCheck()) return { type: "check" };
+        return { type: "playing" };
+    }, [game, version]);
+
+    const isOver =
+        status.type === "checkmate" ||
+        status.type === "stalemate" ||
+        status.type === "draw";
 
     const handleSquareTap = useCallback(
         (square) => {
-            if (!bothConnected || !myColor) return;
-            if (pendingPromotion || animatingMove) return;
+            if (!bothConnected || !myColor || isOver) return;
             if (game.turn() !== myColor) return;
 
             const piece = game.get(square);
@@ -145,122 +155,279 @@ export default function OnlineGamePage() {
             }
 
             if (isPromotionMove(game, selected, square)) {
-                setPendingPromotion({
-                    from: selected,
-                    to: square,
-                    color: myColor,
-                });
+                setPendingPromotion({ from: selected, to: square });
                 return;
             }
 
-            commitLocalMove(selected, square);
+            connRef.current.send({
+                type: "move",
+                from: selected,
+                to: square,
+                promotion: null,
+            });
+            setSelected(null);
+            setLegalTargets([]);
         },
-        [
-            game,
-            selected,
-            legalTargets,
-            pendingPromotion,
-            animatingMove,
-            bothConnected,
-            myColor,
-            commitLocalMove,
-        ],
+        [game, selected, legalTargets, bothConnected, myColor, isOver],
     );
 
+    const handlePromotionSelect = useCallback(
+        (promotion) => {
+            connRef.current.send({
+                type: "move",
+                from: pendingPromotion.from,
+                to: pendingPromotion.to,
+                promotion,
+            });
+            setPendingPromotion(null);
+            setSelected(null);
+            setLegalTargets([]);
+        },
+        [pendingPromotion],
+    );
+
+    const requestUndo = () => {
+        setUndoRequestSent(true);
+        connRef.current.send({ type: "undo_request" });
+    };
+
+    const respondUndo = (accept) => {
+        setUndoRequestIncoming(false);
+        connRef.current.send({ type: "undo_response", accept });
+    };
+
+    const requestRematch = () => {
+        setRematchRequestSent(true);
+        connRef.current.send({ type: "rematch_request" });
+    };
+
+    const respondRematch = (accept) => {
+        setRematchRequestIncoming(false);
+        connRef.current.send({ type: "rematch_response", accept });
+    };
+
+    const myLastMoveExists =
+        moveHistorySAN.length > 0 && game.turn() === myColor;
+
     return (
-        <main className="min-h-dvh flex flex-col items-center justify-center px-4 py-6">
-            <ThemeToggle themeId={themeId} onChange={setThemeId} />
-
-            <div className="mb-2 text-sm opacity-70">Room: {roomId}</div>
-
-            {connectionState === "connecting" && (
-                <div className="mb-4 text-sm">Connecting...</div>
-            )}
-            {connectionState === "error" && (
-                <div className="mb-4 text-sm text-destructive">
-                    Connection failed
-                </div>
-            )}
-            {connectionState === "connected" && !bothConnected && (
-                <div className="mb-4 text-sm">
-                    Waiting for opponent to join...
-                </div>
-            )}
+        <main className="min-h-dvh flex items-center justify-center px-4 py-6">
+            <BackButton href="/play/online" />
 
             <div
-                className="w-full mx-auto touch-none select-none relative"
-                style={{ maxWidth: "min(92vw, 640px)" }}
+                className="w-full grid gap-8 items-start justify-center"
+                style={{
+                    gridTemplateColumns:
+                        "minmax(0,1fr) minmax(0,640px) minmax(0,1fr)",
+                }}
             >
-                <div
-                    className="grid grid-cols-8 grid-rows-8 w-full aspect-square rounded-lg overflow-hidden shadow-lg relative"
-                    style={{ border: `3px solid ${theme.board.border}` }}
-                >
-                    {board.map((row, rankIdx) =>
-                        row.map((piece, fileIdx) => {
-                            const sq = squareName(fileIdx, rankIdx);
-                            const isDark = (fileIdx + rankIdx) % 2 === 1;
-                            const isSelected = sq === selected;
-                            const isLegalTarget = legalTargets.includes(sq);
-                            const isLastMove =
-                                lastMove &&
-                                (sq === lastMove.from || sq === lastMove.to);
-                            const hidePiece =
-                                animatingMove && sq === animatingMove.to;
+                <div className="hidden md:block" />
 
-                            return (
-                                <Square
-                                    key={sq}
-                                    square={sq}
-                                    piece={piece}
-                                    isDark={isDark}
-                                    isSelected={isSelected}
-                                    isLegalTarget={isLegalTarget}
-                                    isLastMove={isLastMove}
-                                    hidePiece={hidePiece}
-                                    theme={theme}
-                                    onTap={handleSquareTap}
+                <div className="flex flex-col items-center gap-4 w-full">
+                    <div
+                        className="text-sm"
+                        style={{
+                            color: "var(--brass)",
+                            fontFamily: "var(--font-mono)",
+                        }}
+                    >
+                        ROOM: {roomId}
+                    </div>
+
+                    {connectionState === "connecting" && (
+                        <div className="text-sm">Connecting...</div>
+                    )}
+                    {connectionState === "reconnecting" && (
+                        <div
+                            className="text-sm"
+                            style={{ color: "var(--ember)" }}
+                        >
+                            Connection lost — reconnecting...
+                        </div>
+                    )}
+                    {connectionState === "error" && (
+                        <div
+                            className="text-sm"
+                            style={{ color: "var(--ember)" }}
+                        >
+                            Connection failed
+                        </div>
+                    )}
+                    {connectionState === "connected" && !bothConnected && (
+                        <div
+                            className="text-sm"
+                            style={{ color: "var(--ivory-dim)" }}
+                        >
+                            Waiting for opponent to join...
+                        </div>
+                    )}
+
+                    <div className="w-full touch-none select-none relative">
+                        <div
+                            className="grid grid-cols-8 grid-rows-8 w-full aspect-square rounded-lg overflow-hidden shadow-lg relative"
+                            style={{
+                                border: `3px solid ${theme.board.border}`,
+                            }}
+                        >
+                            {board.map((row, rankIdx) =>
+                                row.map((piece, fileIdx) => {
+                                    const sq = squareName(fileIdx, rankIdx);
+                                    const isDark =
+                                        (fileIdx + rankIdx) % 2 === 1;
+                                    return (
+                                        <Square
+                                            key={sq}
+                                            square={sq}
+                                            piece={piece}
+                                            isDark={isDark}
+                                            isSelected={sq === selected}
+                                            isLegalTarget={legalTargets.includes(
+                                                sq,
+                                            )}
+                                            isLastMove={
+                                                lastMove &&
+                                                (sq === lastMove.from ||
+                                                    sq === lastMove.to)
+                                            }
+                                            hidePiece={false}
+                                            theme={theme}
+                                            onTap={handleSquareTap}
+                                        />
+                                    );
+                                }),
+                            )}
+
+                            {pendingPromotion && (
+                                <PromotionModal
+                                    color={myColor}
+                                    pieceSet={theme.pieceSet}
+                                    onSelect={handlePromotionSelect}
                                 />
-                            );
-                        }),
-                    )}
+                            )}
 
-                    {animatingMove && (
-                        <AnimatedPiece
-                            from={animatingMove.from}
-                            to={animatingMove.to}
-                            type={animatingMove.type}
-                            color={animatingMove.color}
-                            pieceSet={theme.pieceSet}
-                            onDone={() => setAnimatingMove(null)}
-                        />
-                    )}
+                            {isOver && (
+                                <GameEndPanel
+                                    status={status}
+                                    onRematch={requestRematch}
+                                    rematchLabel={
+                                        rematchRequestSent
+                                            ? "Waiting..."
+                                            : "Request Rematch"
+                                    }
+                                    disabled={rematchRequestSent}
+                                />
+                            )}
+                        </div>
+                    </div>
 
-                    {pendingPromotion && (
-                        <PromotionModal
-                            color={pendingPromotion.color}
-                            pieceSet={theme.pieceSet}
-                            onSelect={(type) =>
-                                commitLocalMove(
-                                    pendingPromotion.from,
-                                    pendingPromotion.to,
-                                    type,
-                                )
-                            }
+                    <div
+                        className="rounded-md px-4 py-2 text-sm font-medium flex items-center gap-2"
+                        style={{
+                            border: "1px solid var(--panel-border)",
+                            backgroundColor: "var(--panel)",
+                        }}
+                    >
+                        <span
+                            className="inline-block w-2 h-2 rounded-full"
+                            style={{
+                                backgroundColor:
+                                    game.turn() === "w"
+                                        ? "var(--ivory)"
+                                        : "var(--brass)",
+                            }}
                         />
-                    )}
+                        {status.type === "check" && "Check! "}
+                        {myColor &&
+                            `You are ${myColor === "w" ? "White" : "Black"} — Turn: ${game.turn() === "w" ? "White" : "Black"}`}
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={requestUndo}
+                        disabled={
+                            !myLastMoveExists || undoRequestSent || isOver
+                        }
+                        className="min-h-[44px] px-4 rounded-md text-sm font-medium disabled:opacity-40 flex items-center gap-2"
+                        style={{
+                            border: "1px solid var(--panel-border)",
+                            color: "var(--ivory)",
+                        }}
+                    >
+                        <Undo2 size={16} />
+                        {undoRequestSent ? "Undo requested..." : "Request Undo"}
+                    </button>
                 </div>
 
-                <div className="mt-3 text-center text-sm opacity-80">
-                    {status.type === "checkmate" &&
-                        `Checkmate — winner: ${status.winner === "w" ? "White" : "Black"}`}
-                    {status.type === "check" && "Check!"}
-                    {status.type === "stalemate" && "Stalemate"}
-                    {status.type === "draw" && "Draw"}
-                    {status.type === "playing" &&
-                        myColor &&
-                        `You are ${myColor === "w" ? "White" : "Black"} — Turn: ${game.turn() === "w" ? "White" : "Black"}`}
+                <div
+                    className="w-full flex justify-center md:justify-start"
+                    style={{ maxWidth: "280px" }}
+                >
+                    <MoveHistory movePairs={movePairs} />
                 </div>
             </div>
+
+            {undoRequestIncoming && (
+                <div
+                    className="fixed bottom-6 left-1/2 -translate-x-1/2 rounded-md p-4 flex items-center gap-4"
+                    style={{
+                        backgroundColor: "var(--panel)",
+                        border: "1px solid var(--brass)",
+                    }}
+                >
+                    <span className="text-sm">
+                        Opponent wants to undo their last move
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => respondUndo(true)}
+                        className="px-3 py-2 rounded-md text-sm"
+                        style={{
+                            backgroundColor: "var(--brass)",
+                            color: "var(--charcoal)",
+                        }}
+                    >
+                        Accept
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => respondUndo(false)}
+                        className="px-3 py-2 rounded-md text-sm"
+                        style={{ border: "1px solid var(--panel-border)" }}
+                    >
+                        Decline
+                    </button>
+                </div>
+            )}
+
+            {rematchRequestIncoming && (
+                <div
+                    className="fixed bottom-6 left-1/2 -translate-x-1/2 rounded-md p-4 flex items-center gap-4"
+                    style={{
+                        backgroundColor: "var(--panel)",
+                        border: "1px solid var(--brass)",
+                    }}
+                >
+                    <span className="text-sm">Opponent wants a rematch</span>
+                    <button
+                        type="button"
+                        onClick={() => respondRematch(true)}
+                        className="px-3 py-2 rounded-md text-sm"
+                        style={{
+                            backgroundColor: "var(--brass)",
+                            color: "var(--charcoal)",
+                        }}
+                    >
+                        Accept
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => respondRematch(false)}
+                        className="px-3 py-2 rounded-md text-sm"
+                        style={{ border: "1px solid var(--panel-border)" }}
+                    >
+                        Decline
+                    </button>
+                </div>
+            )}
         </main>
     );
 }

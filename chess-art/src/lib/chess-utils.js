@@ -27,6 +27,10 @@ export function tryMoveUci(game, uciMove) {
     return tryMove(game, from, to, promotion);
 }
 
+export function undoMove(game) {
+    return game.undo();
+}
+
 export function getGameStatus(game) {
     if (game.isCheckmate())
         return { type: "checkmate", winner: game.turn() === "w" ? "b" : "w" };
@@ -34,6 +38,14 @@ export function getGameStatus(game) {
     if (game.isDraw()) return { type: "draw" };
     if (game.isCheck()) return { type: "check", side: game.turn() };
     return { type: "playing" };
+}
+
+export function isGameOver(status) {
+    return (
+        status.type === "checkmate" ||
+        status.type === "stalemate" ||
+        status.type === "draw"
+    );
 }
 
 export function squareName(fileIndex, rankIndexFromTop) {
@@ -57,4 +69,17 @@ export function isPromotionMove(game, from, to) {
         (piece.color === "w" && targetRank === "8") ||
         (piece.color === "b" && targetRank === "1")
     );
+}
+
+export function getMovePairs(game) {
+    const history = game.history();
+    const pairs = [];
+    for (let i = 0; i < history.length; i += 2) {
+        pairs.push({
+            number: i / 2 + 1,
+            white: history[i],
+            black: history[i + 1] || null,
+        });
+    }
+    return pairs;
 }
