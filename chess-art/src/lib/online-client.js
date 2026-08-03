@@ -1,6 +1,7 @@
+const ROOM_WORKER_HOST = "https://chess-room-worker.rartin331.workers.dev/";
+
 export function connectToRoom(roomId, role, handlers) {
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${protocol}//${window.location.host}/api/room/${roomId}?role=${role}`;
+    const url = `wss://${ROOM_WORKER_HOST}/room/${roomId}?role=${role}`;
 
     const ws = new WebSocket(url);
 
