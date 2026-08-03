@@ -1,4 +1,4 @@
-const ROOM_WORKER_HOST = "https://chess-room-worker.rartin331.workers.dev/";
+const ROOM_WORKER_HOST = "chess-room-worker.rartin331.workers.dev";
 
 export function connectToRoom(roomId, role, handlers) {
     const url = `wss://${ROOM_WORKER_HOST}/room/${roomId}?role=${role}`;
