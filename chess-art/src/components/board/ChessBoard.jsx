@@ -182,13 +182,7 @@ export default function ChessBoard({
         isAiThinking;
 
     return (
-        <div
-            className="w-full grid gap-8 items-start justify-center"
-            style={{
-                gridTemplateColumns:
-                    "minmax(0,1fr) minmax(0,640px) minmax(0,1fr)",
-            }}
-        >
+        <div className="w-full grid gap-8 items-start justify-center grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,640px)_minmax(0,1fr)]">
             <div className="hidden md:block" />
 
             <div className="flex flex-col items-center gap-4 w-full">
