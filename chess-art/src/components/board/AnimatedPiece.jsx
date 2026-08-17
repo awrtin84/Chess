@@ -4,22 +4,31 @@ import { useState, useEffect } from "react";
 import { squareToIndices } from "@/lib/chess-utils";
 import Piece from "./Piece";
 
+function toDisplayPosition(square, flipped) {
+    const { fileIndex, rankIndexFromTop } = squareToIndices(square);
+    if (!flipped) return { fileIndex, rankIndexFromTop };
+    return { fileIndex: 7 - fileIndex, rankIndexFromTop: 7 - rankIndexFromTop };
+}
+
 export default function AnimatedPiece({
     from,
     to,
     type,
     color,
     pieceSet,
+    flipped,
     onDone,
 }) {
-    const fromPos = squareToIndices(from);
-    const toPos = squareToIndices(to);
+    const fromPos = toDisplayPosition(from, flipped);
+    const toPos = toDisplayPosition(to, flipped);
     const [pos, setPos] = useState(fromPos);
 
     useEffect(() => {
+        setPos(fromPos);
         const raf = requestAnimationFrame(() => setPos(toPos));
         return () => cancelAnimationFrame(raf);
-    }, [from, to]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [from, to, flipped]);
 
     return (
         <div
