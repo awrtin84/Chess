@@ -9,6 +9,7 @@ export default function Square({
     isSelected,
     isLegalTarget,
     isLastMove,
+    isCheck,
     hidePiece,
     theme,
     onTap,
@@ -38,6 +39,15 @@ export default function Square({
                 <div
                     className="absolute inset-0"
                     style={{ backgroundColor: theme.highlight.selected }}
+                />
+            )}
+            {isCheck && (
+                <div
+                    className="absolute inset-0"
+                    style={{
+                        background:
+                            "radial-gradient(circle, rgba(220,60,60,0.85) 0%, rgba(220,60,60,0.35) 70%, transparent 100%)",
+                    }}
                 />
             )}
 

@@ -10,16 +10,20 @@ import {
     isPromotionMove,
     squareName,
     getCapturedPieces,
+    getKingSquareInCheck,
     PIECE_VALUES,
 } from "@/lib/chess-utils";
 import { getTheme } from "@/lib/themes";
+import { playSound } from "@/lib/sound-manager";
 import Square from "@/components/board/Square";
 import PromotionModal from "@/components/board/PromotionModal";
 import MoveHistory from "@/components/board/MoveHistory";
 import GameEndPanel from "@/components/board/GameEndPanel";
 import CapturedTray from "@/components/board/CapturedTray";
-import BoardFlipButton from "@/components/board/BoardFlipButton";
 import BackButton from "@/components/BackButton";
+import CopyRoomLink from "@/components/CopyRoomLink";
+import QuickReactions from "@/components/QuickReactions";
+import ReactionToast from "@/components/ReactionToast";
 import { Undo2 } from "lucide-react";
 
 function materialValue(pieces) {
@@ -33,8 +37,6 @@ export default function OnlineGamePage() {
 
     const [game, setGame] = useState(() => createGame());
     const [myColor, setMyColor] = useState(null);
-    const [flipped, setFlipped] = useState(false);
-    const [userFlippedManually, setUserFlippedManually] = useState(false);
     const [connectionState, setConnectionState] = useState("connecting");
     const [bothConnected, setBothConnected] = useState(false);
     const [selected, setSelected] = useState(null);
@@ -46,6 +48,7 @@ export default function OnlineGamePage() {
     const [undoRequestSent, setUndoRequestSent] = useState(false);
     const [rematchRequestIncoming, setRematchRequestIncoming] = useState(false);
     const [rematchRequestSent, setRematchRequestSent] = useState(false);
+    const [incomingReaction, setIncomingReaction] = useState(null);
     const [version, setVersion] = useState(0);
 
     const connRef = useRef(null);
@@ -53,6 +56,10 @@ export default function OnlineGamePage() {
     const board = useMemo(() => getBoardMatrix(game), [game, version]);
     const { capturedByWhite, capturedByBlack } = useMemo(
         () => getCapturedPieces(game),
+        [game, version],
+    );
+    const checkSquare = useMemo(
+        () => getKingSquareInCheck(game),
         [game, version],
     );
     const whiteMaterial = materialValue(capturedByWhite);
@@ -69,12 +76,6 @@ export default function OnlineGamePage() {
         }
         return pairs;
     }, [moveHistorySAN]);
-
-    useEffect(() => {
-        if (myColor && !userFlippedManually) {
-            setFlipped(myColor === "b");
-        }
-    }, [myColor, userFlippedManually]);
 
     const syncFromServer = useCallback(
         (fen, history) => {
@@ -98,26 +99,62 @@ export default function OnlineGamePage() {
                     setBothConnected(data.bothConnected);
                     syncFromServer(data.fen, data.moveHistory);
                 }
-                if (data.type === "presence")
+
+                if (data.type === "presence") {
                     setBothConnected(data.bothConnected);
+                }
+
                 if (data.type === "move") {
+                    const piecesBefore = (
+                        game
+                            .fen()
+                            .split(" ")[0]
+                            .match(/[a-zA-Z]/g) || []
+                    ).length;
                     setLastMove({ from: data.from, to: data.to });
                     setMoveHistorySAN(data.moveHistory);
                     game.load(data.fen);
+                    const piecesAfter = (
+                        game
+                            .fen()
+                            .split(" ")[0]
+                            .match(/[a-zA-Z]/g) || []
+                    ).length;
                     setVersion((v) => v + 1);
+
+                    if (
+                        game.isCheckmate() ||
+                        game.isStalemate() ||
+                        game.isDraw()
+                    ) {
+                        playSound("gameover");
+                    } else if (game.isCheck()) {
+                        playSound("check");
+                    } else if (piecesAfter < piecesBefore) {
+                        playSound("capture");
+                    } else {
+                        playSound("move");
+                    }
                 }
+
                 if (data.type === "undo_request") setUndoRequestIncoming(true);
                 if (data.type === "undo_result") {
                     setUndoRequestIncoming(false);
                     setUndoRequestSent(false);
                     syncFromServer(data.fen, data.moveHistory);
                 }
+
                 if (data.type === "rematch_request")
                     setRematchRequestIncoming(true);
                 if (data.type === "rematch_result") {
                     setRematchRequestIncoming(false);
                     setRematchRequestSent(false);
                     syncFromServer(data.fen, data.moveHistory);
+                }
+
+                if (data.type === "reaction") {
+                    setIncomingReaction({ id: Date.now(), value: data.emoji });
+                    setTimeout(() => setIncomingReaction(null), 1600);
                 }
             },
         });
@@ -229,14 +266,12 @@ export default function OnlineGamePage() {
         connRef.current.send({ type: "rematch_response", accept });
     };
 
-    const handleFlip = () => {
-        setUserFlippedManually(true);
-        setFlipped((f) => !f);
+    const sendReaction = (emoji) => {
+        connRef.current.send({ type: "reaction", emoji });
     };
 
     const myLastMoveExists =
         moveHistorySAN.length > 0 && game.turn() === myColor;
-    const renderRows = flipped ? [...board].reverse() : board;
 
     return (
         <main className="min-h-dvh flex items-center justify-center px-4 py-6">
@@ -246,14 +281,19 @@ export default function OnlineGamePage() {
                 <div className="hidden md:block" />
 
                 <div className="flex flex-col items-center gap-4 w-full">
-                    <div
-                        className="text-sm"
-                        style={{
-                            color: "var(--brass)",
-                            fontFamily: "var(--font-mono)",
-                        }}
-                    >
-                        ROOM: {roomId}
+                    <div className="flex items-center gap-3">
+                        <div
+                            className="text-sm"
+                            style={{
+                                color: "var(--brass)",
+                                fontFamily: "var(--font-mono)",
+                            }}
+                        >
+                            ROOM: {roomId}
+                        </div>
+                        {role === "host" && !bothConnected && (
+                            <CopyRoomLink roomId={roomId} />
+                        )}
                     </div>
 
                     {connectionState === "connecting" && (
@@ -286,17 +326,13 @@ export default function OnlineGamePage() {
 
                     <div className="w-full flex justify-between px-1">
                         <CapturedTray
-                            pieces={flipped ? capturedByWhite : capturedByBlack}
-                            color={flipped ? "w" : "b"}
+                            pieces={capturedByBlack}
+                            color="b"
                             pieceSet={theme.pieceSet}
                             materialDiff={
-                                flipped
-                                    ? whiteMaterial - blackMaterial > 0
-                                        ? whiteMaterial - blackMaterial
-                                        : 0
-                                    : blackMaterial - whiteMaterial > 0
-                                      ? blackMaterial - whiteMaterial
-                                      : 0
+                                blackMaterial - whiteMaterial > 0
+                                    ? blackMaterial - whiteMaterial
+                                    : 0
                             }
                         />
                     </div>
@@ -308,51 +344,34 @@ export default function OnlineGamePage() {
                                 border: `3px solid ${theme.board.border}`,
                             }}
                         >
-                            {renderRows.map((row, displayRankIdx) => {
-                                const actualRankIdx = flipped
-                                    ? 7 - displayRankIdx
-                                    : displayRankIdx;
-                                const renderCols = flipped
-                                    ? [...row].reverse()
-                                    : row;
-
-                                return renderCols.map(
-                                    (piece, displayFileIdx) => {
-                                        const actualFileIdx = flipped
-                                            ? 7 - displayFileIdx
-                                            : displayFileIdx;
-                                        const sq = squareName(
-                                            actualFileIdx,
-                                            actualRankIdx,
-                                        );
-                                        const isDark =
-                                            (actualFileIdx + actualRankIdx) %
-                                                2 ===
-                                            1;
-
-                                        return (
-                                            <Square
-                                                key={sq}
-                                                square={sq}
-                                                piece={piece}
-                                                isDark={isDark}
-                                                isSelected={sq === selected}
-                                                isLegalTarget={legalTargets.includes(
-                                                    sq,
-                                                )}
-                                                isLastMove={
-                                                    lastMove &&
-                                                    (sq === lastMove.from ||
-                                                        sq === lastMove.to)
-                                                }
-                                                hidePiece={false}
-                                                theme={theme}
-                                                onTap={handleSquareTap}
-                                            />
-                                        );
-                                    },
-                                );
-                            })}
+                            {board.map((row, rankIdx) =>
+                                row.map((piece, fileIdx) => {
+                                    const sq = squareName(fileIdx, rankIdx);
+                                    const isDark =
+                                        (fileIdx + rankIdx) % 2 === 1;
+                                    return (
+                                        <Square
+                                            key={sq}
+                                            square={sq}
+                                            piece={piece}
+                                            isDark={isDark}
+                                            isSelected={sq === selected}
+                                            isLegalTarget={legalTargets.includes(
+                                                sq,
+                                            )}
+                                            isLastMove={
+                                                lastMove &&
+                                                (sq === lastMove.from ||
+                                                    sq === lastMove.to)
+                                            }
+                                            isCheck={sq === checkSquare}
+                                            hidePiece={false}
+                                            theme={theme}
+                                            onTap={handleSquareTap}
+                                        />
+                                    );
+                                }),
+                            )}
 
                             {pendingPromotion && (
                                 <PromotionModal
@@ -379,17 +398,13 @@ export default function OnlineGamePage() {
 
                     <div className="w-full flex justify-between px-1">
                         <CapturedTray
-                            pieces={flipped ? capturedByBlack : capturedByWhite}
-                            color={flipped ? "b" : "w"}
+                            pieces={capturedByWhite}
+                            color="w"
                             pieceSet={theme.pieceSet}
                             materialDiff={
-                                flipped
-                                    ? blackMaterial - whiteMaterial > 0
-                                        ? blackMaterial - whiteMaterial
-                                        : 0
-                                    : whiteMaterial - blackMaterial > 0
-                                      ? whiteMaterial - blackMaterial
-                                      : 0
+                                whiteMaterial - blackMaterial > 0
+                                    ? whiteMaterial - blackMaterial
+                                    : 0
                             }
                         />
                     </div>
@@ -415,7 +430,7 @@ export default function OnlineGamePage() {
                             `You are ${myColor === "w" ? "White" : "Black"} — Turn: ${game.turn() === "w" ? "White" : "Black"}`}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-col items-center gap-3">
                         <button
                             type="button"
                             onClick={requestUndo}
@@ -434,7 +449,9 @@ export default function OnlineGamePage() {
                                 : "Request Undo"}
                         </button>
 
-                        <BoardFlipButton onFlip={handleFlip} />
+                        {bothConnected && (
+                            <QuickReactions onSend={sendReaction} />
+                        )}
                     </div>
                 </div>
 
@@ -445,6 +462,8 @@ export default function OnlineGamePage() {
                     <MoveHistory movePairs={movePairs} />
                 </div>
             </div>
+
+            <ReactionToast emoji={incomingReaction} />
 
             {undoRequestIncoming && (
                 <div

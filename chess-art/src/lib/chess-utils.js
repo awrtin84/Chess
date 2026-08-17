@@ -113,3 +113,19 @@ export function getCapturedPieces(game) {
 
     return { capturedByWhite, capturedByBlack };
 }
+
+export function getKingSquareInCheck(game) {
+    if (!game.isCheck()) return null;
+    const turnColor = game.turn();
+    const board = game.board();
+
+    for (let rankIdx = 0; rankIdx < 8; rankIdx++) {
+        for (let fileIdx = 0; fileIdx < 8; fileIdx++) {
+            const piece = board[rankIdx][fileIdx];
+            if (piece && piece.type === "k" && piece.color === turnColor) {
+                return squareName(fileIdx, rankIdx);
+            }
+        }
+    }
+    return null;
+}

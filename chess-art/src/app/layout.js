@@ -19,9 +19,21 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata = {
-    title: "Chess-art",
+    title: "Chess",
     description:
         "Play chess locally, against Stockfish, or online in real time.",
+    openGraph: {
+        title: "Chess",
+        description:
+            "Play chess locally, against Stockfish, or online in real time.",
+        type: "website",
+    },
+    twitter: {
+        card: "summary_large_image",
+        title: "Chess",
+        description:
+            "Play chess locally, against Stockfish, or online in real time.",
+    },
 };
 
 export default function RootLayout({ children }) {

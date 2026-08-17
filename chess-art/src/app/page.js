@@ -1,9 +1,35 @@
 import Link from "next/link";
 import HeroBoard from "@/components/HeroBoard";
+import TechBadge from "@/components/TechBadge";
 
 export default function HomePage() {
     return (
-        <main className="min-h-dvh flex flex-col items-center justify-center px-6 py-10 gap-10">
+        <main className="min-h-dvh relative flex items-center justify-center px-6 py-10 overflow-hidden">
+            <div
+                className="absolute inset-0 -z-20"
+                style={{
+                    backgroundImage: "url('/hero-bg.jpg')",
+                    backgroundSize: "cover",
+                    backgroundPosition: "center 45%",
+                }}
+            />
+
+            <div
+                className="absolute inset-0 -z-10"
+                style={{
+                    background:
+                        "linear-gradient(100deg, rgba(21,19,15,0.92) 10%, rgba(21,19,15,0.55) 40%, rgba(21,19,15,0.25) 65%, rgba(21,19,15,0.15) 100%)",
+                }}
+            />
+
+            <div
+                className="absolute inset-0 -z-10"
+                style={{
+                    background:
+                        "linear-gradient(180deg, rgba(21,19,15,0.5) 0%, rgba(21,19,15,0) 25%, rgba(21,19,15,0) 70%, rgba(21,19,15,0.85) 100%)",
+                }}
+            />
+
             <div className="flex flex-col md:flex-row items-center gap-10 max-w-3xl w-full">
                 <div className="flex-1 text-center md:text-left">
                     <p
@@ -36,10 +62,17 @@ export default function HomePage() {
                     </div>
                 </div>
 
-                <div className="flex-shrink-0">
+                <div
+                    className="shrink-0"
+                    style={{
+                        filter: "drop-shadow(0 12px 32px rgba(0,0,0,0.6))",
+                    }}
+                >
                     <HeroBoard />
                 </div>
             </div>
+
+            <TechBadge />
         </main>
     );
 }
@@ -48,10 +81,10 @@ function ModeLink({ href, label }) {
     return (
         <Link
             href={href}
-            className="min-h-[48px] flex items-center justify-center rounded-md font-medium transition-colors"
+            className="min-h-12 flex items-center justify-center rounded-md font-medium transition-colors backdrop-blur-sm"
             style={{
                 border: "1px solid var(--panel-border)",
-                backgroundColor: "var(--panel)",
+                backgroundColor: "rgba(31,27,22,0.85)",
                 color: "var(--ivory)",
             }}
         >
