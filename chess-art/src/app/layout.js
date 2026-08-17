@@ -19,6 +19,7 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata = {
+    metadataBase: new URL("https://chess.rartin331.workers.dev"),
     title: "Chess",
     description:
         "Play chess locally, against Stockfish, or online in real time.",
