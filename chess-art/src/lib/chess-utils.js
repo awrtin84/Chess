@@ -83,3 +83,33 @@ export function getMovePairs(game) {
     }
     return pairs;
 }
+
+export const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+
+export function getCapturedPieces(game) {
+    const startCounts = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+    const onBoard = {
+        w: { p: 0, n: 0, b: 0, r: 0, q: 0 },
+        b: { p: 0, n: 0, b: 0, r: 0, q: 0 },
+    };
+
+    for (const row of game.board()) {
+        for (const square of row) {
+            if (square && square.type !== "k") {
+                onBoard[square.color][square.type] += 1;
+            }
+        }
+    }
+
+    const capturedByWhite = [];
+    const capturedByBlack = [];
+
+    for (const type of ["q", "r", "b", "n", "p"]) {
+        const blackMissing = startCounts[type] - onBoard.b[type];
+        const whiteMissing = startCounts[type] - onBoard.w[type];
+        for (let i = 0; i < blackMissing; i++) capturedByWhite.push(type);
+        for (let i = 0; i < whiteMissing; i++) capturedByBlack.push(type);
+    }
+
+    return { capturedByWhite, capturedByBlack };
+}

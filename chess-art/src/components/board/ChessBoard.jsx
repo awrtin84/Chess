@@ -13,9 +13,12 @@ import {
     squareName,
     isPromotionMove,
     getMovePairs,
+    getCapturedPieces,
+    PIECE_VALUES,
 } from "@/lib/chess-utils";
 import { getTheme } from "@/lib/themes";
 import { useStockfish } from "@/hooks/useStockfish";
+import { playSound } from "@/lib/sound-manager";
 import Square from "./Square";
 import PromotionModal from "./PromotionModal";
 import AnimatedPiece from "./AnimatedPiece";
@@ -23,11 +26,30 @@ import MoveHistory from "./MoveHistory";
 import GameEndPanel from "./GameEndPanel";
 import GameControls from "./GameControls";
 import ThemeSelect from "@/components/ThemeSelect";
+import CapturedTray from "./CapturedTray";
+import BoardFlipButton from "./BoardFlipButton";
+
+function materialValue(pieces) {
+    return pieces.reduce((sum, type) => sum + PIECE_VALUES[type], 0);
+}
+
+function soundForMove(move, gameAfterMove) {
+    if (
+        gameAfterMove.isCheckmate() ||
+        gameAfterMove.isStalemate() ||
+        gameAfterMove.isDraw()
+    )
+        return "gameover";
+    if (gameAfterMove.isCheck()) return "check";
+    if (move.captured) return "capture";
+    return "move";
+}
 
 export default function ChessBoard({
     mode = "local",
     playerColor = "w",
     aiDepth = 12,
+    aiSkillLevel = 10,
 }) {
     const [themeId, setThemeId] = useState("classic");
     const [game, setGame] = useState(() => createGame());
@@ -37,24 +59,36 @@ export default function ChessBoard({
     const [pendingPromotion, setPendingPromotion] = useState(null);
     const [animatingMove, setAnimatingMove] = useState(null);
     const [isAiThinking, setIsAiThinking] = useState(false);
+    const [flipped, setFlipped] = useState(false);
     const [version, setVersion] = useState(0);
 
     const theme = getTheme(themeId);
     const board = useMemo(() => getBoardMatrix(game), [game, version]);
     const status = useMemo(() => getGameStatus(game), [game, version]);
     const movePairs = useMemo(() => getMovePairs(game), [game, version]);
-    const { isReady: aiReady, requestMove } = useStockfish(10);
+    const { capturedByWhite, capturedByBlack } = useMemo(
+        () => getCapturedPieces(game),
+        [game, version],
+    );
+    const { isReady: aiReady, requestMove } = useStockfish(aiSkillLevel);
 
-    const applyAnimatedMove = useCallback((move, pieceColor) => {
-        setLastMove({ from: move.from, to: move.to });
-        setAnimatingMove({
-            from: move.from,
-            to: move.to,
-            type: move.promotion || move.piece,
-            color: pieceColor,
-        });
-        setVersion((v) => v + 1);
-    }, []);
+    const whiteMaterial = materialValue(capturedByWhite);
+    const blackMaterial = materialValue(capturedByBlack);
+
+    const applyAnimatedMove = useCallback(
+        (move, pieceColor) => {
+            setLastMove({ from: move.from, to: move.to });
+            setAnimatingMove({
+                from: move.from,
+                to: move.to,
+                type: move.promotion || move.piece,
+                color: pieceColor,
+            });
+            setVersion((v) => v + 1);
+            playSound(soundForMove(move, game));
+        },
+        [game],
+    );
 
     const commitMove = useCallback(
         (from, to, promotion) => {
@@ -180,21 +214,53 @@ export default function ChessBoard({
         !!animatingMove ||
         !!pendingPromotion ||
         isAiThinking;
+    const renderRows = flipped ? [...board].reverse() : board;
 
     return (
         <div className="w-full grid gap-8 items-start justify-center grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,640px)_minmax(0,1fr)]">
             <div className="hidden md:block" />
 
             <div className="flex flex-col items-center gap-4 w-full">
+                <div className="w-full flex justify-between px-1">
+                    <CapturedTray
+                        pieces={flipped ? capturedByWhite : capturedByBlack}
+                        color={flipped ? "w" : "b"}
+                        pieceSet={theme.pieceSet}
+                        materialDiff={
+                            flipped
+                                ? whiteMaterial - blackMaterial > 0
+                                    ? whiteMaterial - blackMaterial
+                                    : 0
+                                : blackMaterial - whiteMaterial > 0
+                                  ? blackMaterial - whiteMaterial
+                                  : 0
+                        }
+                    />
+                </div>
+
                 <div className="w-full touch-none select-none relative">
                     <div
                         className="grid grid-cols-8 grid-rows-8 w-full aspect-square rounded-lg overflow-hidden shadow-lg relative"
                         style={{ border: `3px solid ${theme.board.border}` }}
                     >
-                        {board.map((row, rankIdx) =>
-                            row.map((piece, fileIdx) => {
-                                const sq = squareName(fileIdx, rankIdx);
-                                const isDark = (fileIdx + rankIdx) % 2 === 1;
+                        {renderRows.map((row, displayRankIdx) => {
+                            const actualRankIdx = flipped
+                                ? 7 - displayRankIdx
+                                : displayRankIdx;
+                            const renderCols = flipped
+                                ? [...row].reverse()
+                                : row;
+
+                            return renderCols.map((piece, displayFileIdx) => {
+                                const actualFileIdx = flipped
+                                    ? 7 - displayFileIdx
+                                    : displayFileIdx;
+                                const sq = squareName(
+                                    actualFileIdx,
+                                    actualRankIdx,
+                                );
+                                const isDark =
+                                    (actualFileIdx + actualRankIdx) % 2 === 1;
                                 const isSelected = sq === selected;
                                 const isLegalTarget = legalTargets.includes(sq);
                                 const isLastMove =
@@ -218,8 +284,8 @@ export default function ChessBoard({
                                         onTap={handleSquareTap}
                                     />
                                 );
-                            }),
-                        )}
+                            });
+                        })}
 
                         {animatingMove && (
                             <AnimatedPiece
@@ -255,6 +321,23 @@ export default function ChessBoard({
                     </div>
                 </div>
 
+                <div className="w-full flex justify-between px-1">
+                    <CapturedTray
+                        pieces={flipped ? capturedByBlack : capturedByWhite}
+                        color={flipped ? "b" : "w"}
+                        pieceSet={theme.pieceSet}
+                        materialDiff={
+                            flipped
+                                ? blackMaterial - whiteMaterial > 0
+                                    ? blackMaterial - whiteMaterial
+                                    : 0
+                                : whiteMaterial - blackMaterial > 0
+                                  ? whiteMaterial - blackMaterial
+                                  : 0
+                        }
+                    />
+                </div>
+
                 <div
                     className="rounded-md px-4 py-2 text-sm font-medium flex items-center gap-2"
                     style={{
@@ -284,6 +367,7 @@ export default function ChessBoard({
                         onUndo={handleUndo}
                         undoDisabled={undoDisabled}
                     />
+                    <BoardFlipButton onFlip={() => setFlipped((f) => !f)} />
                 </div>
             </div>
 

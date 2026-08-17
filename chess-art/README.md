@@ -5,19 +5,25 @@ A chess web app built with Next.js, featuring local play, an AI opponent powered
 ## Features
 
 - **Local mode** — two players on the same device
-- **AI mode** — play against Stockfish (adjustable engine depth)
-- **Online mode** — real-time multiplayer over WebSocket, powered by Cloudflare Durable Objects
+- **AI mode** — play against Stockfish, with selectable difficulty
+- **Online mode** — real-time multiplayer over WebSocket, powered by Cloudflare Durable Objects, with reconnect support
 - Two visual themes: Classic and Modern
 - Fully responsive layout with touch support (tap-to-move)
 - Move animation, legal move highlighting, and pawn promotion modal
+- Captured pieces tray with material advantage indicator
+- Board flip
+- Move history panel
+- Undo (immediate in Local/AI, request-and-accept in Online)
+- Rematch (immediate in Local/AI, request-and-accept in Online)
+- Sound effects for moves, captures, check, and game over
 
 ## Tech Stack
 
-- **Frontend:** Next.js (App Router), Tailwind CSS, shadcn/ui
+- **Frontend:** Next.js (App Router), Tailwind CSS
 - **Chess logic:** chess.js
-- **AI engine:** Stockfish (WASM, single-threaded build)
+- **AI engine:** Stockfish (WASM, single-threaded lite build)
 - **Realtime backend:** Cloudflare Workers + Durable Objects
-- **Deployment:** Cloudflare Pages/Workers via `@opennextjs/cloudflare`
+- **Deployment:** Cloudflare Workers via `@opennextjs/cloudflare`
 
 ## Project Structure
 
@@ -33,12 +39,15 @@ chess-app/
 │           └── [roomId]/page.js
 ├── components/
 │   ├── board/
-│   └── ThemeToggle.jsx
+│   ├── ThemeSelect.jsx
+│   ├── DifficultySelect.jsx
+│   └── BackButton.jsx
 ├── lib/
 ├── public/
 │   ├── pieces/
 │   │   ├── classic/
 │   │   └── modern/
+│   ├── sounds/
 │   └── stockfish/
 └── ...
 
@@ -74,13 +83,20 @@ The **Classic** theme uses the well-known chess piece SVG set originally created
 - Original author: Colin M.L. Burnett
 - Source: [commons.wikimedia.org — SVG chess pieces](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces)
 
-Any redistribution of this project must retain this attribution.
-
 The **Modern** theme uses the "Gioco" piece set, sourced via the [Lichess](https://github.com/lichess-org/lila) open-source repository.
 
 - License: [GNU General Public License v2.0 or later (GPLv2+)](https://github.com/lichess-org/lila/blob/master/COPYING.md)
 - Source: [lichess-org/lila — public/piece/gioco](https://github.com/lichess-org/lila/tree/master/public/piece/gioco)
 
+Any redistribution of this project must retain this attribution.
+
+## Sound Effects
+
+Move, capture, check, and game-over sound effects are sourced from the [Lichess](https://github.com/lichess-org/lila) open-source repository ("standard" sound set).
+
+- License: [GNU General Public License v2.0 or later (GPLv2+)](https://github.com/lichess-org/lila/blob/master/COPYING.md)
+- Source: [lichess-org/lila — public/sound/standard](https://github.com/lichess-org/lila/tree/master/public/sound/standard)
+
 ## License
 
-This project's original code is available under the MIT License. Third-party assets (chess piece SVGs) retain their original CC BY-SA 3.0 license as noted above.
+This project's original code is available under the MIT License. Third-party assets (chess piece SVGs and sound effects) retain their original CC BY-SA 3.0 / GPLv2+ licenses as noted above.

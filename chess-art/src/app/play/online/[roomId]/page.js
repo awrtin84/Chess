@@ -9,14 +9,22 @@ import {
     getLegalMovesFrom,
     isPromotionMove,
     squareName,
+    getCapturedPieces,
+    PIECE_VALUES,
 } from "@/lib/chess-utils";
 import { getTheme } from "@/lib/themes";
 import Square from "@/components/board/Square";
 import PromotionModal from "@/components/board/PromotionModal";
 import MoveHistory from "@/components/board/MoveHistory";
 import GameEndPanel from "@/components/board/GameEndPanel";
-import { Undo2 } from "lucide-react";
+import CapturedTray from "@/components/board/CapturedTray";
+import BoardFlipButton from "@/components/board/BoardFlipButton";
 import BackButton from "@/components/BackButton";
+import { Undo2 } from "lucide-react";
+
+function materialValue(pieces) {
+    return pieces.reduce((sum, type) => sum + PIECE_VALUES[type], 0);
+}
 
 export default function OnlineGamePage() {
     const { roomId } = useParams();
@@ -25,6 +33,8 @@ export default function OnlineGamePage() {
 
     const [game, setGame] = useState(() => createGame());
     const [myColor, setMyColor] = useState(null);
+    const [flipped, setFlipped] = useState(false);
+    const [userFlippedManually, setUserFlippedManually] = useState(false);
     const [connectionState, setConnectionState] = useState("connecting");
     const [bothConnected, setBothConnected] = useState(false);
     const [selected, setSelected] = useState(null);
@@ -41,6 +51,13 @@ export default function OnlineGamePage() {
     const connRef = useRef(null);
     const theme = getTheme("classic");
     const board = useMemo(() => getBoardMatrix(game), [game, version]);
+    const { capturedByWhite, capturedByBlack } = useMemo(
+        () => getCapturedPieces(game),
+        [game, version],
+    );
+    const whiteMaterial = materialValue(capturedByWhite);
+    const blackMaterial = materialValue(capturedByBlack);
+
     const movePairs = useMemo(() => {
         const pairs = [];
         for (let i = 0; i < moveHistorySAN.length; i += 2) {
@@ -52,6 +69,12 @@ export default function OnlineGamePage() {
         }
         return pairs;
     }, [moveHistorySAN]);
+
+    useEffect(() => {
+        if (myColor && !userFlippedManually) {
+            setFlipped(myColor === "b");
+        }
+    }, [myColor, userFlippedManually]);
 
     const syncFromServer = useCallback(
         (fen, history) => {
@@ -206,8 +229,14 @@ export default function OnlineGamePage() {
         connRef.current.send({ type: "rematch_response", accept });
     };
 
+    const handleFlip = () => {
+        setUserFlippedManually(true);
+        setFlipped((f) => !f);
+    };
+
     const myLastMoveExists =
         moveHistorySAN.length > 0 && game.turn() === myColor;
+    const renderRows = flipped ? [...board].reverse() : board;
 
     return (
         <main className="min-h-dvh flex items-center justify-center px-4 py-6">
@@ -255,6 +284,23 @@ export default function OnlineGamePage() {
                         </div>
                     )}
 
+                    <div className="w-full flex justify-between px-1">
+                        <CapturedTray
+                            pieces={flipped ? capturedByWhite : capturedByBlack}
+                            color={flipped ? "w" : "b"}
+                            pieceSet={theme.pieceSet}
+                            materialDiff={
+                                flipped
+                                    ? whiteMaterial - blackMaterial > 0
+                                        ? whiteMaterial - blackMaterial
+                                        : 0
+                                    : blackMaterial - whiteMaterial > 0
+                                      ? blackMaterial - whiteMaterial
+                                      : 0
+                            }
+                        />
+                    </div>
+
                     <div className="w-full touch-none select-none relative">
                         <div
                             className="grid grid-cols-8 grid-rows-8 w-full aspect-square rounded-lg overflow-hidden shadow-lg relative"
@@ -262,33 +308,51 @@ export default function OnlineGamePage() {
                                 border: `3px solid ${theme.board.border}`,
                             }}
                         >
-                            {board.map((row, rankIdx) =>
-                                row.map((piece, fileIdx) => {
-                                    const sq = squareName(fileIdx, rankIdx);
-                                    const isDark =
-                                        (fileIdx + rankIdx) % 2 === 1;
-                                    return (
-                                        <Square
-                                            key={sq}
-                                            square={sq}
-                                            piece={piece}
-                                            isDark={isDark}
-                                            isSelected={sq === selected}
-                                            isLegalTarget={legalTargets.includes(
-                                                sq,
-                                            )}
-                                            isLastMove={
-                                                lastMove &&
-                                                (sq === lastMove.from ||
-                                                    sq === lastMove.to)
-                                            }
-                                            hidePiece={false}
-                                            theme={theme}
-                                            onTap={handleSquareTap}
-                                        />
-                                    );
-                                }),
-                            )}
+                            {renderRows.map((row, displayRankIdx) => {
+                                const actualRankIdx = flipped
+                                    ? 7 - displayRankIdx
+                                    : displayRankIdx;
+                                const renderCols = flipped
+                                    ? [...row].reverse()
+                                    : row;
+
+                                return renderCols.map(
+                                    (piece, displayFileIdx) => {
+                                        const actualFileIdx = flipped
+                                            ? 7 - displayFileIdx
+                                            : displayFileIdx;
+                                        const sq = squareName(
+                                            actualFileIdx,
+                                            actualRankIdx,
+                                        );
+                                        const isDark =
+                                            (actualFileIdx + actualRankIdx) %
+                                                2 ===
+                                            1;
+
+                                        return (
+                                            <Square
+                                                key={sq}
+                                                square={sq}
+                                                piece={piece}
+                                                isDark={isDark}
+                                                isSelected={sq === selected}
+                                                isLegalTarget={legalTargets.includes(
+                                                    sq,
+                                                )}
+                                                isLastMove={
+                                                    lastMove &&
+                                                    (sq === lastMove.from ||
+                                                        sq === lastMove.to)
+                                                }
+                                                hidePiece={false}
+                                                theme={theme}
+                                                onTap={handleSquareTap}
+                                            />
+                                        );
+                                    },
+                                );
+                            })}
 
                             {pendingPromotion && (
                                 <PromotionModal
@@ -313,6 +377,23 @@ export default function OnlineGamePage() {
                         </div>
                     </div>
 
+                    <div className="w-full flex justify-between px-1">
+                        <CapturedTray
+                            pieces={flipped ? capturedByBlack : capturedByWhite}
+                            color={flipped ? "b" : "w"}
+                            pieceSet={theme.pieceSet}
+                            materialDiff={
+                                flipped
+                                    ? blackMaterial - whiteMaterial > 0
+                                        ? blackMaterial - whiteMaterial
+                                        : 0
+                                    : whiteMaterial - blackMaterial > 0
+                                      ? whiteMaterial - blackMaterial
+                                      : 0
+                            }
+                        />
+                    </div>
+
                     <div
                         className="rounded-md px-4 py-2 text-sm font-medium flex items-center gap-2"
                         style={{
@@ -334,21 +415,27 @@ export default function OnlineGamePage() {
                             `You are ${myColor === "w" ? "White" : "Black"} — Turn: ${game.turn() === "w" ? "White" : "Black"}`}
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={requestUndo}
-                        disabled={
-                            !myLastMoveExists || undoRequestSent || isOver
-                        }
-                        className="min-h-[44px] px-4 rounded-md text-sm font-medium disabled:opacity-40 flex items-center gap-2"
-                        style={{
-                            border: "1px solid var(--panel-border)",
-                            color: "var(--ivory)",
-                        }}
-                    >
-                        <Undo2 size={16} />
-                        {undoRequestSent ? "Undo requested..." : "Request Undo"}
-                    </button>
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={requestUndo}
+                            disabled={
+                                !myLastMoveExists || undoRequestSent || isOver
+                            }
+                            className="min-h-[44px] px-4 rounded-md text-sm font-medium disabled:opacity-40 flex items-center gap-2"
+                            style={{
+                                border: "1px solid var(--panel-border)",
+                                color: "var(--ivory)",
+                            }}
+                        >
+                            <Undo2 size={16} />
+                            {undoRequestSent
+                                ? "Undo requested..."
+                                : "Request Undo"}
+                        </button>
+
+                        <BoardFlipButton onFlip={handleFlip} />
+                    </div>
                 </div>
 
                 <div

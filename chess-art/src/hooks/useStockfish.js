@@ -10,6 +10,7 @@ export function useStockfish(skillLevel = 10) {
     useEffect(() => {
         const engine = new StockfishEngine();
         engineRef.current = engine;
+        setIsReady(false);
 
         engine.init().then(() => {
             engine.setSkillLevel(skillLevel);
