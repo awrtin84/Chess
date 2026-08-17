@@ -48,7 +48,7 @@ export default function OnlineGamePage() {
     const [undoRequestSent, setUndoRequestSent] = useState(false);
     const [rematchRequestIncoming, setRematchRequestIncoming] = useState(false);
     const [rematchRequestSent, setRematchRequestSent] = useState(false);
-    const [incomingReaction, setIncomingReaction] = useState(null);
+    const [activeReaction, setActiveReaction] = useState(null);
     const [version, setVersion] = useState(0);
 
     const connRef = useRef(null);
@@ -86,6 +86,11 @@ export default function OnlineGamePage() {
         },
         [game],
     );
+
+    const showReaction = useCallback((emoji) => {
+        setActiveReaction({ id: Date.now(), value: emoji });
+        setTimeout(() => setActiveReaction(null), 1600);
+    }, []);
 
     useEffect(() => {
         const conn = createReconnectingConnection(roomId, role, {
@@ -153,8 +158,7 @@ export default function OnlineGamePage() {
                 }
 
                 if (data.type === "reaction") {
-                    setIncomingReaction({ id: Date.now(), value: data.emoji });
-                    setTimeout(() => setIncomingReaction(null), 1600);
+                    showReaction(data.emoji);
                 }
             },
         });
@@ -268,6 +272,7 @@ export default function OnlineGamePage() {
 
     const sendReaction = (emoji) => {
         connRef.current.send({ type: "reaction", emoji });
+        showReaction(emoji);
     };
 
     const myLastMoveExists =
@@ -463,7 +468,7 @@ export default function OnlineGamePage() {
                 </div>
             </div>
 
-            <ReactionToast emoji={incomingReaction} />
+            <ReactionToast emoji={activeReaction} />
 
             {undoRequestIncoming && (
                 <div
